@@ -8,7 +8,7 @@
 <body style="font-family: sans-serif; max-width: 480px; margin: 20px auto; padding: 0 12px;">
   <h1>Workout Logger</h1>
 
-  <div id="loginBox">
+  <div id="loginBox" style="display: none;">
     <input id="username" placeholder="Username">
     <input id="password" type="password" placeholder="Password">
     <button id="loginBtn">Log in</button>
@@ -16,6 +16,8 @@
   </div>
 
   <div id="workoutBox" style="display: none;">
+    <button id="logoutBtn">Log out</button>
+    <br><br>
     <button id="startBtn">Start workout</button>
     <p id="statusText">No workout started.</p>
 
@@ -28,12 +30,16 @@
   </div>
 
   <script>
-    let token = null;
+    let token = localStorage.getItem("token");
     let workoutId = null;
 
     const loginBox = document.getElementById("loginBox");
     const workoutBox = document.getElementById("workoutBox");
+    const usernameInput = document.getElementById("username");
+    const passwordInput = document.getElementById("password");
+    const loginBtn = document.getElementById("loginBtn");
     const loginError = document.getElementById("loginError");
+    const logoutBtn = document.getElementById("logoutBtn");
     const startBtn = document.getElementById("startBtn");
     const statusText = document.getElementById("statusText");
     const picker = document.getElementById("picker");
@@ -41,7 +47,6 @@
     const resultsList = document.getElementById("resultsList");
     const todayList = document.getElementById("todayList");
 
-    // Adds the token to a request. Every workout endpoint needs it.
     function authHeaders() {
       return {
         "Content-Type": "application/json",
@@ -49,13 +54,44 @@
       };
     }
 
-    document.getElementById("loginBtn").onclick = async () => {
+    function showWorkoutBox() {
+      loginBox.style.display = "none";
+      workoutBox.style.display = "block";
+    }
+
+    function showLoginBox() {
+      workoutBox.style.display = "none";
+      loginBox.style.display = "block";
+    }
+
+    function logOut() {
+      token = null;
+      localStorage.removeItem("token");
+      showLoginBox();
+    }
+
+    // On page load: go straight to the workout screen if we already have a token
+    if (token) {
+      showWorkoutBox();
+    } else {
+      showLoginBox();
+    }
+
+    // Enter key in either login box field triggers login
+    usernameInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") loginBtn.click();
+    });
+    passwordInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") loginBtn.click();
+    });
+
+    loginBtn.onclick = async () => {
       const res = await fetch("/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          username: document.getElementById("username").value,
-          password: document.getElementById("password").value,
+          username: usernameInput.value,
+          password: passwordInput.value,
         }),
       });
       if (!res.ok) {
@@ -64,22 +100,31 @@
       }
       const data = await res.json();
       token = data.token;
+      localStorage.setItem("token", token);
       loginError.textContent = "";
-      loginBox.style.display = "none";
-      workoutBox.style.display = "block";
+      passwordInput.value = "";
+      showWorkoutBox();
     };
 
+    logoutBtn.onclick = logOut;
+
     startBtn.onclick = async () => {
-      const res = await fetch("/workouts", { method: "POST", headers: authHeaders() });
-      if (res.status === 401) {
-        alert("Session expired. Please log in again.");
-        location.reload();
-        return;
+      startBtn.disabled = true;
+      statusText.textContent = "Starting workout...";
+      try {
+        const res = await fetch("/workouts", { method: "POST", headers: authHeaders() });
+        if (res.status === 401) {
+          alert("Session expired. Please log in again.");
+          logOut();
+          return;
+        }
+        const data = await res.json();
+        workoutId = data.id;
+        statusText.textContent = "Workout " + workoutId + " started";
+        picker.style.display = "block";
+      } finally {
+        startBtn.disabled = false;
       }
-      const data = await res.json();
-      workoutId = data.id;
-      statusText.textContent = "Workout " + workoutId + " started";
-      picker.style.display = "block";
     };
 
     searchBox.oninput = async () => {
