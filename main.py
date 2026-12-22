@@ -35,12 +35,12 @@ bearer = HTTPBearer()
 def get_current_user(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> int:
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT user_id FROM sessions WHERE token = %s",
+            "SELECT user_id FROM sessions WHERE token = %s AND expires_at > NOW()",
             (creds.credentials,),
         ).fetchone()
-        if not row:
-            raise HTTPException(status_code=401, detail="Invalid token")
-        return row["user_id"]
+    if not row:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return row["user_id"]
 
 @app.get("/me")
 def me(user_id: int = Depends(get_current_user)):
@@ -135,6 +135,10 @@ def init_db():
             cur.execute("""
     ALTER TABLE workouts
     ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)
+""")
+            cur.execute("""
+    ALTER TABLE sessions
+    ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ NOT NULL DEFAULT NOW() + INTERVAL '7 days'
 """)
         conn.commit()
 
@@ -294,7 +298,14 @@ def login(body: Login):
 
             token = secrets.token_urlsafe(32)
             cur.execute(
-                "INSERT INTO sessions (token, user_id) VALUES (%s, %s)",
-                (token, user["id"]),
-            )
+    "INSERT INTO sessions (token, user_id, expires_at) VALUES (%s, %s, NOW() + INTERVAL '7 days')",
+    (token, user["id"]),
+)
     return {"token": token}
+
+@app.post("/logout")
+def logout(creds: HTTPAuthorizationCredentials = Depends(bearer)):
+    with get_conn() as conn:
+        conn.execute("DELETE FROM sessions WHERE token = %s", (creds.credentials,))
+        conn.commit()
+    return {"message": "Logged Out!"}
