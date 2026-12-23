@@ -4,12 +4,37 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Workout Logger</title>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 480px; margin: 20px auto; padding: 0 12px; }
-    input, button { font-size: 16px; padding: 10px; margin: 4px 0; } /* 16px stops iPhone zooming */
-    ul { padding-left: 18px; }
-    .sets input { width: 72px; }
-    #message { color: #b00020; }
+    :root { --bg:#eef0f2; --panel:#fff; --ink:#15181c; --muted:#5b6470; --line:#c9ced5; --blue:#1857d6; --red:#c8202f; color-scheme:light; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#14171a; --panel:#1e2329; --ink:#f0f2f4; --muted:#a3adb8; --line:#38404a; --red:#ff6b75; color-scheme:dark; }
+    }
+    * { box-sizing:border-box; }
+    [hidden] { display:none !important; }
+    body { position:relative; max-width:480px; margin:0 auto; padding:20px 16px 48px; background:var(--bg); color:var(--ink); font:16px/1.45 Barlow, system-ui, sans-serif; }
+    h1, h2 { font-family:"Barlow Condensed", system-ui, sans-serif; margin:0; }
+    h1 { font-size:34px; padding-bottom:10px; margin-bottom:16px; border-bottom:6px solid var(--ink); }
+    h2 { font-size:24px; margin:28px 0 8px; }
+    input, button { font:inherit; min-height:48px; padding:10px 14px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--ink); }
+    button { font-weight:600; cursor:pointer; }
+    button:disabled { opacity:.5; }
+    :focus-visible { outline:3px solid var(--blue); outline-offset:2px; }
+    #loginForm { display:grid; gap:10px; }
+    #loginForm button, #startBtn { background:var(--blue); border-color:var(--blue); color:#fff; }
+    #startBtn { width:100%; min-height:64px; font-size:20px; }
+    #logoutBtn { position:absolute; top:18px; right:16px; min-height:40px; padding:6px 12px; }
+    #status { color:var(--muted); }
+    #message { color:var(--red); font-weight:600; }
+    #status:empty, #message:empty { display:none; }
+    #search { width:100%; margin-top:8px; }
+    ul { list-style:none; margin:0; padding:0; }
+    #results li { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); }
+    #current > li, #history > li { background:var(--panel); border-top:3px solid var(--ink); padding:12px 14px; margin-bottom:12px; font-weight:600; }
+    li ul li { font-weight:400; color:var(--muted); padding-top:4px; }
+    .sets { display:grid; grid-template-columns:1fr 1fr auto; gap:8px; margin-top:10px; }
+    .sets input { width:100%; min-width:0; }
+    #history:empty::after { content:"No workouts yet. Start one above."; color:var(--muted); }
   </style>
 </head>
 <body>
@@ -98,7 +123,7 @@
     async function loadHistory() {
       const workouts = await api("/workouts");
       $("history").replaceChildren(...workouts.map((workout) => {
-        const item = el("li", new Date(workout.created_at).toLocaleString());
+        const item = el("li", new Date(workout.created_at).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }));
         const list = el("ul");
         for (const ex of workout.exercises) {
           const sets = ex.sets.map((s) => `${s.reps} x ${s.weight} kg`).join(", ");
@@ -116,8 +141,8 @@
       const form = el("form");
       form.className = "sets";
       form.innerHTML = `
-        <input name="reps" type="number" min="1" max="1000" placeholder="reps" required>
-        <input name="weight" type="number" min="0" max="1000" step="any" placeholder="kg" required>
+        <input name="reps" type="number" inputmode="numeric" min="1" max="1000" placeholder="reps" required>
+        <input name="weight" type="number" inputmode="decimal" min="0" max="1000" step="any" placeholder="kg" required>
         <button>Add set</button>`;
 
       form.onsubmit = (event) => {
