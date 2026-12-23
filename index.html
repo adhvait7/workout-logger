@@ -1,191 +1,197 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Workout Logger</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 480px; margin: 20px auto; padding: 0 12px; }
+    input, button { font-size: 16px; padding: 10px; margin: 4px 0; } /* 16px stops iPhone zooming */
+    ul { padding-left: 18px; }
+    .sets input { width: 72px; }
+    #message { color: #b00020; }
+  </style>
 </head>
-<body style="font-family: sans-serif; max-width: 480px; margin: 20px auto; padding: 0 12px;">
+<body>
   <h1>Workout Logger</h1>
+  <p id="message" role="alert"></p>
 
-  <div id="loginBox" style="display: none;">
-    <input id="username" placeholder="Username">
-    <input id="password" type="password" placeholder="Password">
-    <button id="loginBtn">Log in</button>
-    <p id="loginError" style="color: red;"></p>
-  </div>
+  <form id="loginForm" hidden>
+    <input id="username" placeholder="Username" autocomplete="username" autocapitalize="none" required>
+    <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
+    <button>Log in</button>
+  </form>
 
-  <div id="workoutBox" style="display: none;">
+  <main id="app" hidden>
     <button id="logoutBtn">Log out</button>
-    <br><br>
     <button id="startBtn">Start workout</button>
-    <p id="statusText">No workout started.</p>
+    <p id="status"></p>
 
-    <div id="picker" style="display: none;">
-      <input id="searchBox" placeholder="Search exercise, e.g. bench">
-      <ul id="resultsList"></ul>
-      <h3>In this workout</h3>
-      <ul id="todayList"></ul>
-    </div>
-  </div>
+    <section id="picker" hidden>
+      <input id="search" placeholder="Search exercise, e.g. bench">
+      <ul id="results"></ul>
+      <h2>In this workout</h2>
+      <ul id="current"></ul>
+    </section>
+
+    <h2>History</h2>
+    <ul id="history"></ul>
+  </main>
 
   <script>
+    const $ = (id) => document.getElementById(id);
     let token = localStorage.getItem("token");
     let workoutId = null;
 
-    const loginBox = document.getElementById("loginBox");
-    const workoutBox = document.getElementById("workoutBox");
-    const usernameInput = document.getElementById("username");
-    const passwordInput = document.getElementById("password");
-    const loginBtn = document.getElementById("loginBtn");
-    const loginError = document.getElementById("loginError");
-    const logoutBtn = document.getElementById("logoutBtn");
-    const startBtn = document.getElementById("startBtn");
-    const statusText = document.getElementById("statusText");
-    const picker = document.getElementById("picker");
-    const searchBox = document.getElementById("searchBox");
-    const resultsList = document.getElementById("resultsList");
-    const todayList = document.getElementById("todayList");
-
-    function authHeaders() {
-      return {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + token,
-      };
+    // Creates an element with some text. textContent keeps user data from running as HTML.
+    function el(tag, text = "") {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      return node;
     }
 
-    function showWorkoutBox() {
-      loginBox.style.display = "none";
-      workoutBox.style.display = "block";
-    }
+    // Every request goes through here: adds the token and handles errors once.
+    async function api(path, method = "GET", body) {
+      const headers = {};
+      if (token) headers.Authorization = "Bearer " + token;
+      if (body) headers["Content-Type"] = "application/json";
 
-    function showLoginBox() {
-      workoutBox.style.display = "none";
-      loginBox.style.display = "block";
-    }
+      const res = await fetch(path, { method, headers, body: body && JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
 
-    function logOut() {
-      token = null;
-      localStorage.removeItem("token");
-      showLoginBox();
-    }
-
-    // On page load: go straight to the workout screen if we already have a token
-    if (token) {
-      showWorkoutBox();
-    } else {
-      showLoginBox();
-    }
-
-    // Enter key in either login box field triggers login
-    usernameInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") loginBtn.click();
-    });
-    passwordInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") loginBtn.click();
-    });
-
-    loginBtn.onclick = async () => {
-      const res = await fetch("/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          username: usernameInput.value,
-          password: passwordInput.value,
-        }),
-      });
+      if (res.status === 401 && path !== "/login") {
+        showLogin();
+        throw new Error("Please log in again.");
+      }
       if (!res.ok) {
-        loginError.textContent = "Wrong username or password";
-        return;
+        throw new Error(typeof data.detail === "string" ? data.detail : "Check the numbers you typed.");
       }
-      const data = await res.json();
-      token = data.token;
-      localStorage.setItem("token", token);
-      loginError.textContent = "";
-      passwordInput.value = "";
-      showWorkoutBox();
-    };
+      return data;
+    }
 
-    logoutBtn.onclick = logOut;
+    // Disables the button while working, so double taps can't create duplicates.
+    async function run(button, task) {
+      button.disabled = true;
+      $("message").textContent = "";
+      try { await task(); }
+      catch (error) { $("message").textContent = error.message; }
+      finally { button.disabled = false; }
+    }
 
-    startBtn.onclick = async () => {
-      startBtn.disabled = true;
-      statusText.textContent = "Starting workout...";
-      try {
-        const res = await fetch("/workouts", { method: "POST", headers: authHeaders() });
-        if (res.status === 401) {
-          alert("Session expired. Please log in again.");
-          logOut();
-          return;
+    function showLogin() {
+      token = null;
+      workoutId = null;
+      localStorage.removeItem("token");
+      for (const id of ["current", "results", "history"]) $(id).replaceChildren();
+      $("search").value = $("status").textContent = "";
+      $("picker").hidden = true;
+      $("app").hidden = true;
+      $("loginForm").hidden = false;
+    }
+
+    async function showApp() {
+      $("loginForm").hidden = true;
+      $("app").hidden = false;
+      await loadHistory();
+    }
+
+    async function loadHistory() {
+      const workouts = await api("/workouts");
+      $("history").replaceChildren(...workouts.map((workout) => {
+        const item = el("li", new Date(workout.created_at).toLocaleString());
+        const list = el("ul");
+        for (const ex of workout.exercises) {
+          const sets = ex.sets.map((s) => `${s.reps} x ${s.weight} kg`).join(", ");
+          list.append(el("li", `${ex.name}: ${sets || "no sets"}`));
         }
-        const data = await res.json();
-        workoutId = data.id;
-        statusText.textContent = "Workout " + workoutId + " started";
-        picker.style.display = "block";
-      } finally {
-        startBtn.disabled = false;
-      }
-    };
+        item.append(list);
+        return item;
+      }));
+    }
 
-    searchBox.oninput = async () => {
-      // /exercises is public, so no token here
-      const res = await fetch("/exercises?q=" + encodeURIComponent(searchBox.value));
-      const exercises = await res.json();
-      resultsList.innerHTML = "";
-      for (const ex of exercises) {
-        const li = document.createElement("li");
-        li.textContent = ex.name + " (" + ex.muscle_group + ") ";
-        const addBtn = document.createElement("button");
-        addBtn.textContent = "Add";
+    // One exercise in the current workout, with its own "add set" form.
+    function addExerciseBlock(name, workoutExerciseId) {
+      const block = el("li", name);
+      const sets = el("ul");
+      const form = el("form");
+      form.className = "sets";
+      form.innerHTML = `
+        <input name="reps" type="number" min="1" max="1000" placeholder="reps" required>
+        <input name="weight" type="number" min="0" max="1000" step="any" placeholder="kg" required>
+        <button>Add set</button>`;
 
-        addBtn.onclick = async () => {
-          const res = await fetch("/workouts/" + workoutId + "/exercises", {
-            method: "POST",
-            headers: authHeaders(),
-            body: JSON.stringify({ exercise_id: ex.id }),
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        run(form.querySelector("button"), async () => {
+          const set = await api(`/workout-exercises/${workoutExerciseId}/sets`, "POST", {
+            reps: Number(form.elements.reps.value),
+            weight: Number(form.elements.weight.value),
           });
-          const we = await res.json();
+          sets.append(el("li", `${set.reps} x ${set.weight} kg`));
+          form.reset();
+          await loadHistory();
+        });
+      };
+      block.append(sets, form);
+      $("current").append(block);
+    }
 
-          const block = document.createElement("li");
-          block.textContent = ex.name;
-          const setsList = document.createElement("ul");
-          const repsInput = document.createElement("input");
-          repsInput.type = "number";
-          repsInput.placeholder = "reps";
-          repsInput.style.width = "60px";
-          const weightInput = document.createElement("input");
-          weightInput.type = "number";
-          weightInput.step = "any";
-          weightInput.placeholder = "kg";
-          weightInput.style.width = "60px";
-          const setBtn = document.createElement("button");
-          setBtn.textContent = "Add set";
+    $("loginForm").onsubmit = (event) => {
+      event.preventDefault(); // stay on the page; Enter and the button both land here
+      run(event.submitter || $("loginForm").querySelector("button"), async () => {
+        const data = await api("/login", "POST", {
+          username: $("username").value.trim(),
+          password: $("password").value,
+        });
+        token = data.token;
+        localStorage.setItem("token", token);
+        $("password").value = "";
+        await showApp();
+      });
+    };
 
-          setBtn.onclick = async () => {
-            const r = await fetch("/workout-exercises/" + we.id + "/sets", {
-              method: "POST",
-              headers: authHeaders(),
-              body: JSON.stringify({
-                reps: Number(repsInput.value),
-                weight: Number(weightInput.value),
-              }),
-            });
-            const s = await r.json();
-            const item = document.createElement("li");
-            item.textContent = s.reps + " x " + s.weight + " kg";
-            setsList.appendChild(item);
-            repsInput.value = "";
-            weightInput.value = "";
-          };
+    // Deletes the session on the server first, then forgets the token here.
+    $("logoutBtn").onclick = () => run($("logoutBtn"), async () => {
+      await api("/logout", "POST");
+      showLogin();
+    });
 
-          block.append(setsList, repsInput, weightInput, setBtn);
-          todayList.appendChild(block);
-        };
+    $("startBtn").onclick = () => run($("startBtn"), async () => {
+      $("status").textContent = "Starting... (a sleeping server can take a minute)";
+      try {
+        workoutId = (await api("/workouts", "POST")).id;
+        $("current").replaceChildren();
+        $("picker").hidden = false;
+      } finally {
+        $("status").textContent = workoutId ? "Workout in progress" : "";
+      }
+    });
 
-        li.appendChild(addBtn);
-        resultsList.appendChild(li);
+    $("search").oninput = async () => {
+      const query = $("search").value;
+      try {
+        const exercises = await api("/exercises?q=" + encodeURIComponent(query));
+        if (query !== $("search").value) return; // an older, slower reply: ignore it
+        $("results").replaceChildren(...exercises.map((ex) => {
+          const item = el("li", `${ex.name} (${ex.muscle_group}) `);
+          const button = el("button", "Add");
+          button.onclick = () => run(button, async () => {
+            const added = await api(`/workouts/${workoutId}/exercises`, "POST", { exercise_id: ex.id });
+            addExerciseBlock(ex.name, added.id);
+          });
+          item.append(button);
+          return item;
+        }));
+      } catch (error) {
+        $("message").textContent = error.message;
       }
     };
+
+    if (token) {
+      showApp().catch((error) => ($("message").textContent = error.message));
+    } else {
+      showLogin();
+    }
   </script>
 </body>
 </html>
