@@ -70,6 +70,7 @@ SCHEMA = [
     "ALTER TABLE workouts ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)",
     """ALTER TABLE sessions ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ
         NOT NULL DEFAULT NOW() + INTERVAL '7 days'""",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_guest BOOLEAN NOT NULL DEFAULT FALSE",
     "DELETE FROM sessions WHERE expires_at <= NOW()",
 ]
 
@@ -92,6 +93,26 @@ def get_conn():
     return pool.connection()
 
 
+# Guest accounts are throwaway. Anything older than this is deleted with its data.
+GUEST_LIFETIME_DAYS = 7
+GUEST_LIMIT_PER_HOUR = 100  # total new guests allowed per hour (stops bulk sign-ups)
+
+
+def purge_old_guests(conn):
+    """Delete guest accounts older than GUEST_LIFETIME_DAYS, and everything they own.
+    Children are deleted before parents, so foreign keys never block a delete."""
+    old = (f"(SELECT id FROM users WHERE is_guest "
+           f"AND created_at < NOW() - INTERVAL '{GUEST_LIFETIME_DAYS} days')")
+    conn.execute(f"""DELETE FROM sets WHERE workout_exercise_id IN (
+        SELECT we.id FROM workout_exercises we JOIN workouts w ON w.id = we.workout_id
+        WHERE w.user_id IN {old})""")
+    conn.execute(f"DELETE FROM workout_exercises WHERE workout_id IN "
+                 f"(SELECT id FROM workouts WHERE user_id IN {old})")
+    conn.execute(f"DELETE FROM workouts WHERE user_id IN {old}")
+    conn.execute(f"DELETE FROM sessions WHERE user_id IN {old}")
+    conn.execute(f"DELETE FROM users WHERE id IN {old}")
+
+
 def init_db():
     with get_conn() as conn:
         for statement in SCHEMA:
@@ -101,6 +122,7 @@ def init_db():
                 conn.execute(
                     "INSERT INTO exercises (name, muscle_group) VALUES (%s, %s) "
                     "ON CONFLICT (name) DO NOTHING", (name, group))
+        purge_old_guests(conn)
 
 
 @asynccontextmanager
@@ -191,6 +213,57 @@ def login(body: Login):
             "VALUES (%s, %s, NOW() + INTERVAL '7 days')",
             (hash_token(token), user["id"]))
     return {"token": token}
+
+
+@app.post("/guest", status_code=201)
+def create_guest():
+    """Creates a private throwaway account and logs it in.
+
+    Each guest gets its own account, so no two visitors share data.
+    The password is random and never shown, so a guest can only come back
+    with the token it was given.
+    """
+    with get_conn() as conn:
+        purge_old_guests(conn)  # tidy up expired guests while we are here
+        recent = conn.execute(
+            "SELECT COUNT(*) AS n FROM users WHERE is_guest "
+            "AND created_at > NOW() - INTERVAL '1 hour'").fetchone()["n"]
+        if recent >= GUEST_LIMIT_PER_HOUR:
+            raise HTTPException(429, "Too many guest accounts right now. Try again in a bit.")
+
+        username = "guest_" + secrets.token_hex(6)
+        user = conn.execute(
+            "INSERT INTO users (username, password_hash, is_guest) VALUES (%s, %s, TRUE) "
+            "RETURNING id",
+            (username, password_hash.hash(secrets.token_urlsafe(32)))).fetchone()
+
+        token = secrets.token_urlsafe(32)
+        conn.execute(
+            "INSERT INTO sessions (token, user_id, expires_at) "
+            "VALUES (%s, %s, NOW() + INTERVAL '7 days')",
+            (hash_token(token), user["id"]))
+    return {"token": token, "username": username}
+
+
+@app.post("/guest/upgrade")
+def upgrade_guest(body: Register, user_id: int = Depends(get_current_user)):
+    """Turns the signed-in guest into a normal account.
+
+    It is the same user row, so every workout stays attached and the current
+    login keeps working. Only guest accounts can be upgraded.
+    """
+    try:
+        with get_conn() as conn:
+            row = conn.execute("SELECT is_guest FROM users WHERE id = %s", (user_id,)).fetchone()
+            if not row or not row["is_guest"]:
+                raise HTTPException(400, "This account is already saved.")
+            conn.execute(
+                "UPDATE users SET username = %s, password_hash = %s, is_guest = FALSE "
+                "WHERE id = %s",
+                (body.username, password_hash.hash(body.password), user_id))
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(409, "Username already taken")
+    return {"username": body.username}
 
 
 @app.post("/logout")

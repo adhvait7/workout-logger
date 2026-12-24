@@ -45,6 +45,11 @@
     .sets .quiet { min-height:48px; margin:0; }
     .search { width:100%; margin-top:16px; }
     .card li { display:flex; justify-content:space-between; align-items:center; padding:6px 0; }
+    #loginForm #guestBtn { background:var(--panel); color:var(--ink); border-color:var(--line); }
+    .hint { margin:4px 0 0; color:var(--muted); font-size:14px; }
+    #saveForm { display:grid; gap:10px; margin-top:12px; }
+    #saveSubmit { background:var(--blue); border-color:var(--blue); color:#fff; }
+    #saveBtn { margin-top:12px; }
   </style>
 </head>
 <body>
@@ -55,10 +60,23 @@
     <input id="username" placeholder="Username" autocomplete="username" autocapitalize="none" required>
     <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
     <button>Log in</button>
+    <button type="button" id="guestBtn">Try as a guest</button>
+    <p class="hint">Guest accounts are deleted after 7 days.</p>
   </form>
 
   <main id="app" hidden>
     <button id="logoutBtn">Log out</button>
+    <p id="guestNote" class="hint" hidden>You're a guest. Your account will be deleted after 7 days.</p>
+    <button id="saveBtn" hidden>Save my workouts</button>
+    <form id="saveForm" hidden>
+      <p class="hint">Pick a username and password. Your workouts stay with this account.</p>
+      <input id="saveUser" placeholder="New username" autocapitalize="none" autocomplete="username"
+             required minlength="3" maxlength="30" pattern="[A-Za-z0-9_.-]+">
+      <input id="savePass" type="password" placeholder="New password (8+ characters)"
+             autocomplete="new-password" required minlength="8">
+      <button id="saveSubmit">Save account</button>
+      <button type="button" id="cancelSave">Cancel</button>
+    </form>
     <div id="home">
       <button id="startBtn">Start workout</button>
       <div class="bar">
@@ -224,6 +242,7 @@
 
     function showLogin() {
       token = null;
+      localStorage.removeItem("guest");
       for (const key of Object.keys(cache)) delete cache[key]; // never show one user's data to the next
       localStorage.removeItem("token");
       history.replaceState(null, "", location.pathname);
@@ -235,6 +254,10 @@
     async function showApp() {
       $("loginForm").hidden = true;
       $("app").hidden = false;
+      const isGuest = !!localStorage.getItem("guest");
+      $("guestNote").hidden = !isGuest;
+      $("saveBtn").hidden = !isGuest;
+      $("saveForm").hidden = true;
       await render();
     }
 
@@ -254,7 +277,43 @@
         await showApp();
       });
     };
-    $("logoutBtn").onclick = () => run($("logoutBtn"), async () => { await api("/logout", "POST"); showLogin(); });
+    $("logoutBtn").onclick = () => {
+      // A guest account can't be logged back into, so warn before leaving it behind.
+      if (localStorage.getItem("guest") &&
+          !confirm("Log out of your guest account? Your workout log will be deleted.")) return;
+      run($("logoutBtn"), async () => { await api("/logout", "POST"); showLogin(); });
+    };
+    $("guestBtn").onclick = () => run($("guestBtn"), async () => {
+      const data = await api("/guest", "POST");
+      token = data.token;
+      localStorage.setItem("token", token);
+      localStorage.setItem("guest", "1");
+      await showApp();
+    });
+
+    $("saveBtn").onclick = () => {
+      $("saveForm").hidden = false;
+      $("saveBtn").hidden = true;
+      $("saveUser").focus();
+    };
+    $("cancelSave").onclick = () => {
+      $("saveForm").hidden = true;
+      $("saveBtn").hidden = false;
+    };
+    // Turns this guest into a normal account. It's the same account, so every workout comes with it.
+    $("saveForm").onsubmit = (event) => {
+      event.preventDefault();
+      const name = $("saveUser").value.trim();
+      run($("saveSubmit"), async () => {
+        await api("/guest/upgrade", "POST", { username: name, password: $("savePass").value });
+        localStorage.removeItem("guest"); // no longer a guest, so no delete warning on logout
+        $("savePass").value = "";
+        $("saveForm").hidden = true;
+        $("saveBtn").hidden = true;
+        $("guestNote").textContent = `Saved as ${name}. Log in with these details next time.`;
+        $("guestNote").hidden = false;
+      });
+    };
     $("startBtn").onclick = () => run($("startBtn"), async () => {
       await api("/workouts", "POST");
       delete cache[today().slice(0, 7)]; // that month's saved copy is now out of date
