@@ -10,8 +10,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import psycopg
+from psycopg_pool import ConnectionPool
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg.rows import dict_row
@@ -73,9 +74,22 @@ SCHEMA = [
 ]
 
 
+# A pool keeps a few database connections open and reuses them, so a click
+# doesn't pay for a brand-new connection every time.
+pool = ConnectionPool(
+    DATABASE_URL,
+    min_size=1,
+    max_size=5,
+    open=False,  # opened in lifespan below, once the app starts
+    kwargs={"row_factory": dict_row},
+    check=ConnectionPool.check_connection,  # discards connections Neon closed while idle
+)
+
+
 def get_conn():
-    # Used with "with": commits on success, rolls back on error, then closes.
-    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+    # Used with "with": commits on success, rolls back on error,
+    # then returns the connection to the pool (it stays open for the next request).
+    return pool.connection()
 
 
 def init_db():
@@ -91,8 +105,10 @@ def init_db():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    pool.open()
     init_db()  # runs once, before the first request
     yield
+    pool.close()
 
 
 app = FastAPI(title="Workout Logger", lifespan=lifespan)
@@ -201,32 +217,91 @@ def create_workout(user_id: int = Depends(get_current_user)):
 
 
 @app.get("/workouts")
-def list_workouts(user_id: int = Depends(get_current_user)):
-    """Last 20 non-empty workouts, fetched with ONE query (avoids the N+1 problem)."""
+def list_workouts(month: str = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+                  user_id: int = Depends(get_current_user)):
+    """One month of workouts for the calendar, fetched with ONE query."""
     with get_conn() as conn:
         rows = conn.execute("""
-            SELECT w.id, w.created_at, we.id AS we_id, e.name, s.reps, s.weight
-            FROM (SELECT id, created_at FROM workouts
-                  WHERE user_id = %s AND EXISTS
-                    (SELECT 1 FROM workout_exercises x WHERE x.workout_id = workouts.id)
-                  ORDER BY id DESC LIMIT 20) w
-            JOIN workout_exercises we ON we.workout_id = w.id
-            JOIN exercises e ON e.id = we.exercise_id
+            SELECT w.id, w.created_at, we.id AS we_id, e.name,
+                   s.id AS set_id, s.reps, s.weight
+            FROM workouts w
+            LEFT JOIN workout_exercises we ON we.workout_id = w.id
+            LEFT JOIN exercises e ON e.id = we.exercise_id
             LEFT JOIN sets s ON s.workout_exercise_id = we.id
-            ORDER BY w.id DESC, we.id, s.id
-        """, (user_id,)).fetchall()
+            WHERE w.user_id = %s
+              AND to_char(w.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM') = %s
+            ORDER BY w.id, we.id, s.id
+        """, (user_id, month)).fetchall()
 
-    # The query returns one flat row per set. Group them into a nested shape.
+    # One flat row per set -> workouts > exercises > sets
     workouts = {}
     for r in rows:
+        at = r["created_at"].astimezone(IST)
         workout = workouts.setdefault(r["id"], {
-            "id": r["id"],
-            "created_at": r["created_at"].astimezone(IST).isoformat(timespec="seconds"),
-            "exercises": {}})
-        exercise = workout["exercises"].setdefault(r["we_id"], {"name": r["name"], "sets": []})
-        if r["reps"] is not None:
-            exercise["sets"].append({"reps": r["reps"], "weight": float(r["weight"])})
+            "id": r["id"], "date": at.date().isoformat(),
+            "time": at.strftime("%I:%M %p"), "exercises": {}})
+        if r["we_id"]:
+            exercise = workout["exercises"].setdefault(
+                r["we_id"], {"id": r["we_id"], "name": r["name"], "sets": []})
+            if r["set_id"]:
+                exercise["sets"].append(
+                    {"id": r["set_id"], "reps": r["reps"], "weight": float(r["weight"])})
     return [{**w, "exercises": list(w["exercises"].values())} for w in workouts.values()]
+
+
+# ---------- Editing and deleting (always check the owner first) ----------
+# Matches a set only if it sits in one of this user's workouts.
+OWN_SET = """SELECT s.id FROM sets s
+    JOIN workout_exercises we ON we.id = s.workout_exercise_id
+    JOIN workouts w ON w.id = we.workout_id
+    WHERE s.id = %s AND w.user_id = %s"""
+
+
+@app.put("/sets/{set_id}")
+def edit_set(set_id: int, body: AddSet, user_id: int = Depends(get_current_user)):
+    with get_conn() as conn:
+        changed = conn.execute(
+            f"UPDATE sets SET reps = %s, weight = %s WHERE id IN ({OWN_SET})",
+            (body.reps, body.weight, set_id, user_id)).rowcount
+    if not changed:
+        raise HTTPException(404, "Set not found")
+    return {"ok": True}
+
+
+@app.delete("/sets/{set_id}")
+def delete_set(set_id: int, user_id: int = Depends(get_current_user)):
+    with get_conn() as conn:
+        changed = conn.execute(
+            f"DELETE FROM sets WHERE id IN ({OWN_SET})", (set_id, user_id)).rowcount
+    if not changed:
+        raise HTTPException(404, "Set not found")
+    return {"ok": True}
+
+
+@app.delete("/workout-exercises/{we_id}")
+def delete_exercise(we_id: int, user_id: int = Depends(get_current_user)):
+    with get_conn() as conn:
+        if not conn.execute(
+                "SELECT 1 FROM workout_exercises we JOIN workouts w ON w.id = we.workout_id "
+                "WHERE we.id = %s AND w.user_id = %s", (we_id, user_id)).fetchone():
+            raise HTTPException(404, "Exercise in workout not found")
+        conn.execute("DELETE FROM sets WHERE workout_exercise_id = %s", (we_id,))
+        conn.execute("DELETE FROM workout_exercises WHERE id = %s", (we_id,))
+    return {"ok": True}
+
+
+@app.delete("/workouts/{workout_id}")
+def delete_workout(workout_id: int, user_id: int = Depends(get_current_user)):
+    with get_conn() as conn:
+        if not conn.execute("SELECT 1 FROM workouts WHERE id = %s AND user_id = %s",
+                            (workout_id, user_id)).fetchone():
+            raise HTTPException(404, "Workout not found")
+        # Children first, because they point at the workout.
+        conn.execute("DELETE FROM sets WHERE workout_exercise_id IN "
+                     "(SELECT id FROM workout_exercises WHERE workout_id = %s)", (workout_id,))
+        conn.execute("DELETE FROM workout_exercises WHERE workout_id = %s", (workout_id,))
+        conn.execute("DELETE FROM workouts WHERE id = %s", (workout_id,))
+    return {"ok": True}
 
 
 @app.post("/workouts/{workout_id}/exercises", status_code=201)

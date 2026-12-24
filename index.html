@@ -27,14 +27,24 @@
     #status { color:var(--muted); }
     #message { color:var(--red); font-weight:600; }
     #status:empty, #message:empty { display:none; }
-    #search { width:100%; margin-top:8px; }
     ul { list-style:none; margin:0; padding:0; }
-    #results li { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); }
-    #current > li, #history > li { background:var(--panel); border-top:3px solid var(--ink); padding:12px 14px; margin-bottom:12px; font-weight:600; }
-    li ul li { font-weight:400; color:var(--muted); padding-top:4px; }
     .sets { display:grid; grid-template-columns:1fr 1fr auto; gap:8px; margin-top:10px; }
     .sets input { width:100%; min-width:0; }
-    #history:empty::after { content:"No workouts yet. Start one above."; color:var(--muted); }
+
+    .bar { display:flex; justify-content:space-between; align-items:center; margin:20px 0 8px; }
+    .bar h2 { margin:0; }
+    #calendar { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; text-align:center; }
+    #calendar button { padding:0; }
+    #calendar button:disabled { opacity:.45; background:none; border-color:transparent; }
+    #calendar .logged { background:var(--blue); border-color:var(--blue); color:#fff; }
+    #calendar .today { border:2px solid var(--ink); }
+    .card { background:var(--panel); border-top:3px solid var(--ink); padding:12px; margin-bottom:16px; }
+    h3, h4 { margin:12px 0 6px; }
+    .sets { grid-template-columns:1fr 1fr auto auto; margin-top:6px; }
+    .quiet { min-height:40px; margin-top:8px; color:var(--red); }
+    .sets .quiet { min-height:48px; margin:0; }
+    .search { width:100%; margin-top:16px; }
+    .card li { display:flex; justify-content:space-between; align-items:center; padding:6px 0; }
   </style>
 </head>
 <body>
@@ -49,30 +59,27 @@
 
   <main id="app" hidden>
     <button id="logoutBtn">Log out</button>
-    <button id="startBtn">Start workout</button>
-    <p id="status"></p>
-
-    <section id="picker" hidden>
-      <input id="search" placeholder="Search exercise, e.g. bench">
-      <ul id="results"></ul>
-      <h2>In this workout</h2>
-      <ul id="current"></ul>
-    </section>
-
-    <h2>History</h2>
-    <ul id="history"></ul>
+    <div id="home">
+      <button id="startBtn">Start workout</button>
+      <div class="bar">
+        <button id="prev" aria-label="Previous month">‹</button>
+        <h2 id="monthName"></h2>
+        <button id="next" aria-label="Next month">›</button>
+      </div>
+      <div id="calendar"></div>
+    </div>
+    <div id="day" hidden></div>
   </main>
 
   <script>
     const $ = (id) => document.getElementById(id);
+    const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD
     let token = localStorage.getItem("token");
-    let workoutId = null;
+    let shown = today().slice(0, 7); // month on screen
+    const cache = {}; // month -> workouts, so screens open without waiting on the network
 
-    // Creates an element with some text. textContent keeps user data from running as HTML.
-    function el(tag, text = "") {
-      const node = document.createElement(tag);
-      node.textContent = text;
-      return node;
+    function el(tag, text = "", props = {}) {
+      return Object.assign(document.createElement(tag), { textContent: text }, props);
     }
 
     // Every request goes through here: adds the token and handles errors once.
@@ -80,21 +87,17 @@
       const headers = {};
       if (token) headers.Authorization = "Bearer " + token;
       if (body) headers["Content-Type"] = "application/json";
-
       const res = await fetch(path, { method, headers, body: body && JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
-
       if (res.status === 401 && path !== "/login") {
         showLogin();
         throw new Error("Please log in again.");
       }
-      if (!res.ok) {
-        throw new Error(typeof data.detail === "string" ? data.detail : "Check the numbers you typed.");
-      }
+      if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check the numbers you typed.");
       return data;
     }
 
-    // Disables the button while working, so double taps can't create duplicates.
+    // Disables the button while working, so double taps do nothing.
     async function run(button, task) {
       button.disabled = true;
       $("message").textContent = "";
@@ -103,13 +106,128 @@
       finally { button.disabled = false; }
     }
 
+    // Make a change on the server, then redraw from what is really saved.
+    const act = (button, path, method, body) =>
+      run(button, async () => { await api(path, method, body); await render({ fresh: true }); });
+
+    // The URL decides the screen: nothing = calendar, #2026-12-23 = that day.
+    // The screen opens at once from saved data, then fresh data from the server
+    // replaces it. Nothing waits on the network before it appears.
+    async function render({ fresh = false } = {}) {
+      const date = location.hash.slice(1);
+      const isDay = /^\d{4}-\d\d-\d\d$/.test(date);
+      if (isDay) shown = date.slice(0, 7);
+      const month = shown;
+      $("home").hidden = isDay;
+      $("day").hidden = !isDay;
+
+      if (!fresh) paint(isDay, date, cache[month] || null); // instant, from memory
+
+      const workouts = await api("/workouts?month=" + month);
+      cache[month] = workouts;
+      // Draw only if the user is still on the same screen.
+      if (location.hash.slice(1) === date && shown === month) paint(isDay, date, workouts);
+    }
+
+    // null means "not loaded yet": the calendar shows blank days, a day shows "Loading…".
+    function paint(isDay, date, workouts) {
+      if (isDay) drawDay(date, workouts && workouts.filter((w) => w.date === date));
+      else drawCalendar(workouts || []);
+    }
+
+    const show = () => render().catch((error) => ($("message").textContent = error.message));
+
+    function drawCalendar(workouts) {
+      const [year, month] = shown.split("-").map(Number);
+      $("monthName").textContent = new Date(year, month - 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+      const logged = new Set(workouts.filter((w) => w.exercises.length).map((w) => w.date));
+      const cells = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((d) => el("b", d));
+      const blanks = (new Date(year, month - 1, 1).getDay() + 6) % 7; // week starts Monday
+      for (let i = 0; i < blanks; i++) cells.push(el("span"));
+      for (let d = 1; d <= new Date(year, month, 0).getDate(); d++) {
+        const date = `${shown}-${String(d).padStart(2, "0")}`;
+        const cell = el("button", d, { disabled: !logged.has(date) && date !== today() });
+        if (logged.has(date)) cell.classList.add("logged");
+        if (date === today()) cell.classList.add("today");
+        cell.onclick = () => (location.hash = date);
+        cells.push(cell);
+      }
+      $("calendar").replaceChildren(...cells);
+    }
+
+    function remover(label, what, path) {
+      const button = el("button", label, { type: "button", className: "quiet", ariaLabel: "Delete " + what });
+      button.onclick = () => confirm(`Delete this ${what}?`) && act(button, path, "DELETE");
+      return button;
+    }
+
+    // Pass a set to edit it, or leave it out to add a new one.
+    function setForm(exerciseId, set) {
+      const form = el("form", "", { className: "sets" });
+      form.innerHTML = `
+        <input name="reps" type="number" inputmode="numeric" min="1" max="1000" placeholder="reps" required>
+        <input name="weight" type="number" inputmode="decimal" min="0" max="1000" step="any" placeholder="kg" required>`;
+      const save = el("button", set ? "Save" : "Add set");
+      form.append(save);
+      if (set) {
+        form.elements.reps.value = set.reps;
+        form.elements.weight.value = set.weight;
+        form.append(remover("✕", "set", `/sets/${set.id}`));
+      }
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        const body = { reps: Number(form.elements.reps.value), weight: Number(form.elements.weight.value) };
+        if (set) act(save, `/sets/${set.id}`, "PUT", body);
+        else act(save, `/workout-exercises/${exerciseId}/sets`, "POST", body);
+      };
+      return form;
+    }
+
+    function exerciseSearch(workoutId) {
+      const box = el("div");
+      const input = el("input", "", { placeholder: "Add exercise, e.g. bench", className: "search" });
+      const list = el("ul");
+      input.oninput = async () => {
+        const query = input.value;
+        try {
+          const found = await api("/exercises?q=" + encodeURIComponent(query));
+          if (query !== input.value) return;
+          list.replaceChildren(...found.map((ex) => {
+            const item = el("li", ex.name);
+            const add = el("button", "Add");
+            add.onclick = () => act(add, `/workouts/${workoutId}/exercises`, "POST", { exercise_id: ex.id });
+            item.append(add);
+            return item;
+          }));
+        } catch (error) { $("message").textContent = error.message; }
+      };
+      box.append(input, list);
+      return box;
+    }
+
+    function drawDay(date, workouts) {
+      const back = el("button", "‹ Calendar", { onclick: () => (location.hash = "") });
+      const title = el("h2", new Date(date + "T00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
+      const cards = (workouts || []).map((workout) => {
+        const card = el("section", "", { className: "card" });
+        card.append(el("h3", workout.time));
+        for (const ex of workout.exercises) {
+          card.append(el("h4", ex.name), ...ex.sets.map((s) => setForm(ex.id, s)), setForm(ex.id),
+            remover("Remove exercise", "exercise", `/workout-exercises/${ex.id}`));
+        }
+        card.append(exerciseSearch(workout.id), remover("Delete workout", "workout", `/workouts/${workout.id}`));
+        return card;
+      });
+      const note = workouts ? "No workouts on this day." : "Loading…";
+      $("day").replaceChildren(back, title, ...(cards.length ? cards : [el("p", note)]));
+    }
+
     function showLogin() {
       token = null;
-      workoutId = null;
+      for (const key of Object.keys(cache)) delete cache[key]; // never show one user's data to the next
       localStorage.removeItem("token");
-      for (const id of ["current", "results", "history"]) $(id).replaceChildren();
-      $("search").value = $("status").textContent = "";
-      $("picker").hidden = true;
+      history.replaceState(null, "", location.pathname);
+      $("day").replaceChildren();
       $("app").hidden = true;
       $("loginForm").hidden = false;
     }
@@ -117,106 +235,38 @@
     async function showApp() {
       $("loginForm").hidden = true;
       $("app").hidden = false;
-      await loadHistory();
+      await render();
     }
 
-    async function loadHistory() {
-      const workouts = await api("/workouts");
-      $("history").replaceChildren(...workouts.map((workout) => {
-        const item = el("li", new Date(workout.created_at).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }));
-        const list = el("ul");
-        for (const ex of workout.exercises) {
-          const sets = ex.sets.map((s) => `${s.reps} x ${s.weight} kg`).join(", ");
-          list.append(el("li", `${ex.name}: ${sets || "no sets"}`));
-        }
-        item.append(list);
-        return item;
-      }));
-    }
-
-    // One exercise in the current workout, with its own "add set" form.
-    function addExerciseBlock(name, workoutExerciseId) {
-      const block = el("li", name);
-      const sets = el("ul");
-      const form = el("form");
-      form.className = "sets";
-      form.innerHTML = `
-        <input name="reps" type="number" inputmode="numeric" min="1" max="1000" placeholder="reps" required>
-        <input name="weight" type="number" inputmode="decimal" min="0" max="1000" step="any" placeholder="kg" required>
-        <button>Add set</button>`;
-
-      form.onsubmit = (event) => {
-        event.preventDefault();
-        run(form.querySelector("button"), async () => {
-          const set = await api(`/workout-exercises/${workoutExerciseId}/sets`, "POST", {
-            reps: Number(form.elements.reps.value),
-            weight: Number(form.elements.weight.value),
-          });
-          sets.append(el("li", `${set.reps} x ${set.weight} kg`));
-          form.reset();
-          await loadHistory();
-        });
-      };
-      block.append(sets, form);
-      $("current").append(block);
+    function moveMonth(step) {
+      const [year, month] = shown.split("-").map(Number);
+      shown = new Date(year, month - 1 + step).toLocaleDateString("en-CA").slice(0, 7);
+      show();
     }
 
     $("loginForm").onsubmit = (event) => {
-      event.preventDefault(); // stay on the page; Enter and the button both land here
-      run(event.submitter || $("loginForm").querySelector("button"), async () => {
-        const data = await api("/login", "POST", {
-          username: $("username").value.trim(),
-          password: $("password").value,
-        });
+      event.preventDefault();
+      run($("loginForm").querySelector("button"), async () => {
+        const data = await api("/login", "POST", { username: $("username").value.trim(), password: $("password").value });
         token = data.token;
         localStorage.setItem("token", token);
         $("password").value = "";
         await showApp();
       });
     };
-
-    // Deletes the session on the server first, then forgets the token here.
-    $("logoutBtn").onclick = () => run($("logoutBtn"), async () => {
-      await api("/logout", "POST");
-      showLogin();
-    });
-
+    $("logoutBtn").onclick = () => run($("logoutBtn"), async () => { await api("/logout", "POST"); showLogin(); });
     $("startBtn").onclick = () => run($("startBtn"), async () => {
-      $("status").textContent = "Starting... (a sleeping server can take a minute)";
-      try {
-        workoutId = (await api("/workouts", "POST")).id;
-        $("current").replaceChildren();
-        $("picker").hidden = false;
-      } finally {
-        $("status").textContent = workoutId ? "Workout in progress" : "";
-      }
+      await api("/workouts", "POST");
+      delete cache[today().slice(0, 7)]; // that month's saved copy is now out of date
+      if (location.hash.slice(1) === today()) await render({ fresh: true });
+      else location.hash = today(); // the change redraws the screen for us
     });
+    $("prev").onclick = () => moveMonth(-1);
+    $("next").onclick = () => moveMonth(1);
+    window.onhashchange = () => token && show();
 
-    $("search").oninput = async () => {
-      const query = $("search").value;
-      try {
-        const exercises = await api("/exercises?q=" + encodeURIComponent(query));
-        if (query !== $("search").value) return; // an older, slower reply: ignore it
-        $("results").replaceChildren(...exercises.map((ex) => {
-          const item = el("li", `${ex.name} (${ex.muscle_group}) `);
-          const button = el("button", "Add");
-          button.onclick = () => run(button, async () => {
-            const added = await api(`/workouts/${workoutId}/exercises`, "POST", { exercise_id: ex.id });
-            addExerciseBlock(ex.name, added.id);
-          });
-          item.append(button);
-          return item;
-        }));
-      } catch (error) {
-        $("message").textContent = error.message;
-      }
-    };
-
-    if (token) {
-      showApp().catch((error) => ($("message").textContent = error.message));
-    } else {
-      showLogin();
-    }
+    if (token) showApp().catch((error) => ($("message").textContent = error.message));
+    else showLogin();
   </script>
 </body>
 </html>
