@@ -7,6 +7,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -17,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg.rows import dict_row
 from pwdlib import PasswordHash
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env", override=True)
@@ -71,6 +72,7 @@ SCHEMA = [
     """ALTER TABLE sessions ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ
         NOT NULL DEFAULT NOW() + INTERVAL '7 days'""",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_guest BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE",
     "DELETE FROM sessions WHERE expires_at <= NOW()",
 ]
 
@@ -276,7 +278,10 @@ def logout(creds: HTTPAuthorizationCredentials = Depends(bearer)):
 
 @app.get("/me")
 def me(user_id: int = Depends(get_current_user)):
-    return {"user_id": user_id}
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT id AS user_id, username, is_admin FROM users WHERE id = %s",
+            (user_id,)).fetchone()
 
 
 # ---------- Workouts (every query is limited to the logged-in user) ----------
@@ -404,6 +409,32 @@ def add_set(we_id: int, body: AddSet, user_id: int = Depends(get_current_user)):
         return conn.execute(
             "INSERT INTO sets (workout_exercise_id, reps, weight) VALUES (%s, %s, %s) "
             "RETURNING id, reps, weight", (we_id, body.reps, body.weight)).fetchone()
+
+
+# ---------- Admin ----------
+class NewExercise(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: str = Field(min_length=2, max_length=60)
+    muscle_group: Literal["chest", "back", "shoulders", "biceps", "triceps", "legs", "core"]
+
+
+def require_admin(user_id: int = Depends(get_current_user)):
+    # This is the real lock. Hiding the form in the browser is only cosmetic.
+    with get_conn() as conn:
+        row = conn.execute("SELECT is_admin FROM users WHERE id = %s", (user_id,)).fetchone()
+    if not row or not row["is_admin"]:
+        raise HTTPException(403, "Admins only")
+
+
+@app.post("/exercises", status_code=201, dependencies=[Depends(require_admin)])
+def create_exercise(body: NewExercise):
+    with get_conn() as conn:
+        if conn.execute("SELECT 1 FROM exercises WHERE lower(name) = lower(%s)",
+                        (body.name,)).fetchone():
+            raise HTTPException(409, "That exercise already exists")
+        return conn.execute(
+            "INSERT INTO exercises (name, muscle_group) VALUES (%s, %s) RETURNING id, name",
+            (body.name, body.muscle_group)).fetchone()
 
 
 # ---------- Public routes ----------

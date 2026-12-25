@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Workout Logger</title>
   <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
   <style>
     :root { --bg:#eef0f2; --panel:#fff; --ink:#15181c; --muted:#5b6470; --line:#c9ced5; --blue:#1857d6; --red:#c8202f; color-scheme:light; }
     @media (prefers-color-scheme: dark) {
@@ -50,17 +51,48 @@
     #saveForm { display:grid; gap:10px; margin-top:12px; }
     #saveSubmit { background:var(--blue); border-color:var(--blue); color:#fff; }
     #saveBtn { margin-top:12px; }
+  /* ===== AI THEME: delete this block to get the old colours and shapes back ===== */
+    :root { --bg:#07040f; --panel:rgba(255,255,255,.07); --ink:#f5f3ff; --muted:#b4a9d6; --line:rgba(255,255,255,.18); --blue:#8b5cf6; --red:#ff7ab6; --glow:linear-gradient(90deg,#a855f7,#ec4899,#22d3ee,#a855f7); color-scheme:dark; }
+    html { background:var(--bg); }
+    body { background:transparent; text-align:center; font-family:Inter, system-ui, sans-serif; }
+    body::before { content:""; position:fixed; inset:-20%; z-index:-1; animation:drift 10s ease-in-out infinite alternate;
+      background:radial-gradient(circle at 20% 20%,#7c3aed88,transparent 40%), radial-gradient(circle at 80% 35%,#06b6d466,transparent 40%), radial-gradient(circle at 50% 85%,#db277766,transparent 45%); }
+    h1, h2, h3 { font-family:"Space Grotesk", system-ui, sans-serif; }
+    h1 { font-size:44px; border:0; padding:0; margin:8px 0; }
+    h1, .tagline em { background:var(--glow); background-size:300% auto; -webkit-background-clip:text; background-clip:text; color:transparent; animation:shine 6s linear infinite; }
+    .badge { display:inline-block; margin:0; padding:6px 14px; border:1px solid var(--line); border-radius:999px; font-size:11px; letter-spacing:.14em; box-shadow:0 0 24px #8b5cf688; }
+    .tagline { margin:0 0 20px; color:var(--muted); }
+    input, button, select { border-radius:999px; transition:transform .25s, box-shadow .25s; }
+    select { font:inherit; min-height:48px; padding:10px 14px; border:1px solid var(--line); background:#1b1430; color:var(--ink); }
+    button:hover:not(:disabled) { transform:translateY(-3px) scale(1.03); box-shadow:0 0 28px #a855f7aa; }
+    #loginForm button, #startBtn, #saveSubmit, #adminForm button { background:var(--glow); background-size:300% auto; border:0; color:#fff; animation:shine 6s linear infinite; }
+    #calendar .logged { background:linear-gradient(135deg,#a855f7,#ec4899); }
+    #logoutBtn { position:static; margin-bottom:12px; }
+    .features { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+    .features p, .card { background:var(--panel); border:1px solid var(--line); border-radius:24px; backdrop-filter:blur(16px); box-shadow:0 8px 32px #0006; }
+    .features p { margin:0; padding:14px 4px; font-size:24px; animation:rise .8s both; }
+    .features b { display:block; font-size:13px; }
+    #adminForm { display:grid; gap:10px; margin-top:24px; }
+    footer { margin-top:32px; }
+    @keyframes drift { to { transform:translate(4%,-4%) scale(1.15); } }
+    @keyframes shine { to { background-position:300% center; } }
+    @keyframes rise { from { opacity:0; transform:translateY(20px); } }
+    @media (prefers-reduced-motion: reduce) { *, body::before { animation:none !important; } }
   </style>
 </head>
 <body>
+  <p class="badge">✨ INTRODUCING · THE FUTURE OF LIFTING</p>
   <h1>Workout Logger</h1>
+  <p class="tagline">It’s not just a log — it’s a <em>paradigm shift</em>. 🚀</p>
   <p id="message" role="alert"></p>
 
   <form id="loginForm" hidden>
+    <div class="features"><p>⚡<b>Blazing-fast*</b></p><p>🧠<b>Intuitive</b></p><p>🔒<b>Seamless</b></p></div>
+    <p class="hint">*once the server wakes up</p>
     <input id="username" placeholder="Username" autocomplete="username" autocapitalize="none" required>
     <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
-    <button>Log in</button>
-    <button type="button" id="guestBtn">Try as a guest</button>
+    <button>Log in →</button>
+    <button type="button" id="guestBtn">✨ Try as a guest →</button>
     <p class="hint">Guest accounts are deleted after 7 days.</p>
   </form>
 
@@ -78,16 +110,30 @@
       <button type="button" id="cancelSave">Cancel</button>
     </form>
     <div id="home">
-      <button id="startBtn">Start workout</button>
+      <button id="startBtn">🚀 Start workout →</button>
       <div class="bar">
         <button id="prev" aria-label="Previous month">‹</button>
         <h2 id="monthName"></h2>
         <button id="next" aria-label="Next month">›</button>
       </div>
       <div id="calendar"></div>
+      <form id="adminForm" class="card" hidden>
+        <h3>✨ Expand the catalog</h3>
+        <input id="exName" placeholder="Exercise name" required minlength="2" maxlength="60">
+        <select id="exGroup" aria-label="Muscle group">
+          <option value="chest">Chest</option><option value="back">Back</option>
+          <option value="shoulders">Shoulders</option><option value="biceps">Biceps</option>
+          <option value="triceps">Triceps</option><option value="legs">Legs</option>
+          <option value="core">Core</option>
+        </select>
+        <button>Add exercise →</button>
+        <p id="adminNote" class="hint" role="status"></p>
+      </form>
     </div>
     <div id="day" hidden></div>
   </main>
+
+  <footer class="hint">Made with 💜 and zero human touch · © 2026</footer>
 
   <script>
     const $ = (id) => document.getElementById(id);
@@ -252,6 +298,10 @@
     }
 
     async function showApp() {
+      // Show the admin form only if the server says this account is an admin.
+      $("adminForm").hidden = true;
+      $("adminNote").textContent = "";
+      api("/me").then((me) => ($("adminForm").hidden = !me.is_admin)).catch(() => {});
       $("loginForm").hidden = true;
       $("app").hidden = false;
       const isGuest = !!localStorage.getItem("guest");
@@ -320,6 +370,14 @@
       if (location.hash.slice(1) === today()) await render({ fresh: true });
       else location.hash = today(); // the change redraws the screen for us
     });
+    $("adminForm").onsubmit = (event) => {
+      event.preventDefault();
+      run(event.submitter, async () => {
+        const added = await api("/exercises", "POST", { name: $("exName").value, muscle_group: $("exGroup").value });
+        $("exName").value = "";
+        $("adminNote").textContent = `✅ Added ${added.name}`;
+      });
+    };
     $("prev").onclick = () => moveMonth(-1);
     $("next").onclick = () => moveMonth(1);
     window.onhashchange = () => token && show();
