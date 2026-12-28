@@ -51,39 +51,62 @@
     #saveForm { display:grid; gap:10px; margin-top:12px; }
     #saveSubmit { background:var(--blue); border-color:var(--blue); color:#fff; }
     #saveBtn { margin-top:12px; }
-  /* ===== AI THEME: delete this block to get the old colours and shapes back ===== */
-    :root { --bg:#07040f; --panel:rgba(255,255,255,.07); --ink:#f5f3ff; --muted:#b4a9d6; --line:rgba(255,255,255,.18); --blue:#8b5cf6; --red:#ff7ab6; --glow:linear-gradient(90deg,#a855f7,#ec4899,#22d3ee,#a855f7); color-scheme:dark; }
+  /* ===== Theme: gunmetal and ember ===== */
+    :root { --bg:#0f1012; --panel:#181a1d; --ink:#e9e7e2; --muted:#8d9299; --line:#2d3035; --blue:#e5612b; --red:#d9786a; color-scheme:dark; }
     html { background:var(--bg); }
     body { background:transparent; text-align:center; font-family:Inter, system-ui, sans-serif; }
-    body::before { content:""; position:fixed; inset:-20%; z-index:-1; animation:drift 10s ease-in-out infinite alternate;
-      background:radial-gradient(circle at 20% 20%,#7c3aed88,transparent 40%), radial-gradient(circle at 80% 35%,#06b6d466,transparent 40%), radial-gradient(circle at 50% 85%,#db277766,transparent 45%); }
     h1, h2, h3 { font-family:"Space Grotesk", system-ui, sans-serif; }
     h1 { font-size:44px; border:0; padding:0; margin:8px 0; }
-    h1, .tagline em { background:var(--glow); background-size:300% auto; -webkit-background-clip:text; background-clip:text; color:transparent; animation:shine 6s linear infinite; }
-    .badge { display:inline-block; margin:0; padding:6px 14px; border:1px solid var(--line); border-radius:999px; font-size:11px; letter-spacing:.14em; box-shadow:0 0 24px #8b5cf688; }
+    .tagline em { font-style:normal; color:var(--blue); }
+    .badge { display:inline-block; margin:0; padding:6px 14px; border:1px solid var(--line); border-radius:4px; font-size:11px; letter-spacing:.14em; }
     .tagline { margin:0 0 20px; color:var(--muted); }
-    input, button, select { border-radius:999px; transition:transform .25s, box-shadow .25s; }
-    select { font:inherit; min-height:48px; padding:10px 14px; border:1px solid var(--line); background:#1b1430; color:var(--ink); }
-    button:hover:not(:disabled) { transform:translateY(-3px) scale(1.03); box-shadow:0 0 28px #a855f7aa; }
-    #loginForm button, #startBtn, #saveSubmit, #adminForm button { background:var(--glow); background-size:300% auto; border:0; color:#fff; animation:shine 6s linear infinite; }
-    #calendar .logged { background:linear-gradient(135deg,#a855f7,#ec4899); }
+    input, button, select { border-radius:6px; transition:border-color .15s; }
+    select { font:inherit; min-height:48px; padding:10px 14px; border:1px solid var(--line); background:var(--panel); color:var(--ink); }
+    button:hover:not(:disabled) { border-color:var(--blue); }
+    #loginForm button, #startBtn, #saveSubmit, #adminForm button { background:var(--blue); border-color:var(--blue); color:#0f1012; }
+    #calendar .logged { background:var(--blue); border-color:var(--blue); color:#0f1012; }
     #logoutBtn { position:static; margin-bottom:12px; }
     .features { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
-    .features p, .card { background:var(--panel); border:1px solid var(--line); border-radius:24px; backdrop-filter:blur(16px); box-shadow:0 8px 32px #0006; }
-    .features p { margin:0; padding:14px 4px; font-size:24px; animation:rise .8s both; }
+    .features p, .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; }
+    .features p { margin:0; padding:14px 4px; font-size:24px; }
     .features b { display:block; font-size:13px; }
     #adminForm { display:grid; gap:10px; margin-top:24px; }
     footer { margin-top:32px; }
-    @keyframes drift { to { transform:translate(4%,-4%) scale(1.15); } }
-    @keyframes shine { to { background-position:300% center; } }
-    @keyframes rise { from { opacity:0; transform:translateY(20px); } }
-    @media (prefers-reduced-motion: reduce) { *, body::before { animation:none !important; } }
+    .sets { grid-template-columns:64px minmax(0,1fr) minmax(0,1fr) auto 44px; align-items:center; }
+    .sets input { padding:10px 8px; }
+    .sets button { padding:10px; }
+    .sets > button:last-child:nth-child(4) { grid-column:span 2; }
+    .prev { font-size:13px; color:var(--muted); }
+    #copyBtn { width:100%; margin-top:16px; }
   </style>
+<style id="anime-theme">
+@import url("https://fonts.googleapis.com/css2?family=Bangers&family=M+PLUS+Rounded+1c:wght@400;700&display=swap");
+:root { --bg:#fffaf0; --panel:#fff; --ink:#141414; --muted:#4d4a55; --line:#141414; --blue:#d91e2a; --red:#b0121d; color-scheme:light; }
+html { background:var(--bg) radial-gradient(#14141422 1.2px, transparent 1.6px) 0 0/10px 10px; }
+body { font-family:"M PLUS Rounded 1c", system-ui, sans-serif; }
+h1, h2, h3 { font-family:Bangers, system-ui, sans-serif; font-weight:400; letter-spacing:.04em; }
+h1 { font-size:52px; line-height:1; margin:14px 0 22px; padding:22px 8px 14px; color:#fff; border:3px solid var(--ink);
+     background:repeating-conic-gradient(from 0deg at 50% 50%, #d91e2a 0 6deg, #b0121d 6deg 12deg);
+     text-shadow:3px 3px 0 #141414; transform:rotate(-2deg); box-shadow:6px 6px 0 var(--ink); }
+h1::after { content:"トレーニング開始!"; display:block; font:700 14px "M PLUS Rounded 1c", sans-serif; text-shadow:2px 2px 0 #141414; }
+.badge { background:#ffd60a; border:2px solid var(--ink); transform:rotate(1.5deg); }
+input, button, select { border:2px solid var(--ink); border-radius:4px; }
+button { box-shadow:3px 3px 0 var(--ink); font-weight:700; }
+button:active:not(:disabled) { transform:translate(3px,3px); box-shadow:none; }
+button:hover:not(:disabled) { border-color:var(--ink); filter:brightness(.95); }
+#loginForm button, #startBtn, #saveSubmit, #adminForm button { background:var(--blue); border-color:var(--ink); color:#fff; }
+#loginForm #guestBtn { background:#ffd60a; color:#141414; border-color:var(--ink); }
+#startBtn { font-family:Bangers, system-ui, sans-serif; font-size:30px; letter-spacing:.06em; }
+.features p, .card { background:#fff; border:3px solid var(--ink); border-radius:4px; box-shadow:5px 5px 0 var(--ink); }
+#calendar button:disabled { box-shadow:none; }
+#calendar .logged { background:var(--blue); border-color:var(--ink); color:#fff; }
+#calendar .today { border:3px solid var(--ink); background:#ffd60a; color:#141414; }
+#calendar .today.logged { background:var(--blue); color:#fff; border-color:#ffd60a; }
+</style>
 </head>
 <body>
-  <p class="badge">✨ INTRODUCING · THE FUTURE OF LIFTING</p>
+  <p class="badge"></p>
   <h1>Workout Logger</h1>
-  <p class="tagline">It’s not just a log — it’s a <em>paradigm shift</em>. 🚀</p>
   <p id="message" role="alert"></p>
 
   <form id="loginForm" hidden>
@@ -117,6 +140,7 @@
         <button id="next" aria-label="Next month">›</button>
       </div>
       <div id="calendar"></div>
+      <button id="copyBtn" type="button">Copy past 3 months training history as a prompt</button>
       <form id="adminForm" class="card" hidden>
         <h3>✨ Expand the catalog</h3>
         <input id="exName" placeholder="Exercise name" required minlength="2" maxlength="60">
@@ -133,7 +157,6 @@
     <div id="day" hidden></div>
   </main>
 
-  <footer class="hint">Made with 💜 and zero human touch · © 2026</footer>
 
   <script>
     const $ = (id) => document.getElementById(id);
@@ -188,6 +211,11 @@
       if (!fresh) paint(isDay, date, cache[month] || null); // instant, from memory
 
       const workouts = await api("/workouts?month=" + month);
+      if (isDay) {
+        await Promise.all(workouts.filter((w) => w.date === date).map(async (w) => {
+          w.previous = await api(`/workouts/${w.id}/previous`);
+        }));
+      }
       cache[month] = workouts;
       // Draw only if the user is still on the same screen.
       if (location.hash.slice(1) === date && shown === month) paint(isDay, date, workouts);
@@ -226,11 +254,17 @@
     }
 
     // Pass a set to edit it, or leave it out to add a new one.
-    function setForm(exerciseId, set) {
+    function setForm(exerciseId, set, before) {
       const form = el("form", "", { className: "sets" });
       form.innerHTML = `
         <input name="reps" type="number" inputmode="numeric" min="1" max="1000" placeholder="reps" required>
         <input name="weight" type="number" inputmode="decimal" min="0" max="1000" step="any" placeholder="kg" required>`;
+      // First column: what you did in this same set last session.
+      form.prepend(el("span", before ? `${before.weight}kg×${before.reps}` : "–", { className: "prev" }));
+      if (!set && before) {
+        form.elements.reps.placeholder = before.reps;
+        form.elements.weight.placeholder = before.weight;
+      }
       const save = el("button", set ? "Save" : "Add set");
       form.append(save);
       if (set) {
@@ -274,9 +308,13 @@
       const title = el("h2", new Date(date + "T00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
       const cards = (workouts || []).map((workout) => {
         const card = el("section", "", { className: "card" });
-        card.append(el("h3", workout.time));
+        const sets = workout.exercises.flatMap((ex) => ex.sets);
+        const volume = sets.reduce((sum, s) => sum + s.reps * s.weight, 0);
+        card.append(el("h3", workout.time), el("p", `${sets.length} sets, ${volume.toLocaleString()} kg lifted`, { className: "hint" }));
         for (const ex of workout.exercises) {
-          card.append(el("h4", ex.name), ...ex.sets.map((s) => setForm(ex.id, s)), setForm(ex.id),
+          const old = workout.previous?.[ex.id] || [];
+          card.append(el("h4", ex.name), el("p", "Previous | reps | kg", { className: "hint" }),
+            ...ex.sets.map((s, i) => setForm(ex.id, s, old[i])), setForm(ex.id, null, old[ex.sets.length]),
             remover("Remove exercise", "exercise", `/workout-exercises/${ex.id}`));
         }
         card.append(exerciseSearch(workout.id), remover("Delete workout", "workout", `/workouts/${workout.id}`));
@@ -378,6 +416,14 @@
         $("adminNote").textContent = `✅ Added ${added.name}`;
       });
     };
+    $("copyBtn").onclick = () => run($("copyBtn"), async () => {
+      // Safari only allows copying if write() is called right on the tap,
+      // so we hand it a promise that fills in when the server answers.
+      const text = api("/export").then((d) => new Blob([d.text], { type: "text/plain" }));
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
+      $("copyBtn").textContent = "Copied";
+      setTimeout(() => ($("copyBtn").textContent = "Copy history for AI coach"), 2000);
+    });
     $("prev").onclick = () => moveMonth(-1);
     $("next").onclick = () => moveMonth(1);
     window.onhashchange = () => token && show();

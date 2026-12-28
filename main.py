@@ -411,6 +411,67 @@ def add_set(we_id: int, body: AddSet, user_id: int = Depends(get_current_user)):
             "RETURNING id, reps, weight", (we_id, body.reps, body.weight)).fetchone()
 
 
+# ---------- History ----------
+@app.get("/workouts/{workout_id}/previous")
+def previous_sets(workout_id: int, user_id: int = Depends(get_current_user)):
+    """For each exercise in this workout: the sets from the last time before it."""
+    with get_conn() as conn:
+        # LATERAL runs the inner query once per exercise in the current workout.
+        rows = conn.execute("""
+            SELECT cur.id AS we_id, s.reps, s.weight
+            FROM workout_exercises cur
+            JOIN workouts w ON w.id = cur.workout_id
+            JOIN LATERAL (
+                SELECT we.id FROM workout_exercises we
+                JOIN workouts old ON old.id = we.workout_id
+                WHERE old.user_id = w.user_id
+                  AND we.exercise_id = cur.exercise_id
+                  AND old.created_at < w.created_at
+                  AND EXISTS (SELECT 1 FROM sets WHERE workout_exercise_id = we.id)
+                ORDER BY old.created_at DESC, we.id DESC
+                LIMIT 1
+            ) last ON TRUE
+            JOIN sets s ON s.workout_exercise_id = last.id
+            WHERE w.id = %s AND w.user_id = %s
+            ORDER BY cur.id, s.id
+        """, (workout_id, user_id)).fetchall()
+    result = {}
+    for r in rows:
+        result.setdefault(r["we_id"], []).append(
+            {"reps": r["reps"], "weight": float(r["weight"])})
+    return result
+
+
+@app.get("/export")
+def export_history(user_id: int = Depends(get_current_user)):
+    """The last 90 days as plain text, ready to paste into an AI chat."""
+    with get_conn() as conn:
+        rows = conn.execute("""
+            SELECT w.created_at, e.name, e.muscle_group, s.reps, s.weight
+            FROM workouts w
+            JOIN workout_exercises we ON we.workout_id = w.id
+            JOIN exercises e ON e.id = we.exercise_id
+            JOIN sets s ON s.workout_exercise_id = we.id
+            WHERE w.user_id = %s AND w.created_at > NOW() - INTERVAL '90 days'
+            ORDER BY w.created_at, we.id, s.id
+        """, (user_id,)).fetchall()
+
+    lines = ["You are my strength coach. Review my training log below. "
+             "Point out progress, stalls and muscle groups I neglect, "
+             "then suggest what to do next session."]
+    day = exercise = None
+    for r in rows:
+        date = r["created_at"].astimezone(IST).strftime("%a %d %b %Y")
+        if date != day:
+            lines.append(f"\n{date}")
+            day, exercise = date, None
+        if r["name"] != exercise:
+            exercise = r["name"]
+            lines.append(f"{exercise} ({r['muscle_group']})")
+        lines.append(f"  {r['reps']} reps x {float(r['weight']):g} kg")
+    return {"text": "\n".join(lines), "sets": len(rows)}
+
+
 # ---------- Admin ----------
 class NewExercise(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
