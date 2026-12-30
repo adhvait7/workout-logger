@@ -307,6 +307,17 @@ button:hover:not(:disabled) { border-color:var(--ink); filter:brightness(.95); }
             ...ex.sets.map((s) => setForm(ex.id, s)), setForm(ex.id),
             remover("Remove exercise", "exercise", `/workout-exercises/${ex.id}`));
         }
+        const snap = el("button", "Copy snapshot", { type: "button" });
+        snap.onclick = () => run(snap, async () => {
+          const lines = [`${date} ${workout.time}`];
+          for (const ex of workout.exercises) {
+            const done = ex.sets.map((s) => `${s.weight} kg x ${s.reps}`).join(", ");
+            lines.push(`${ex.name}: ${done || "no sets"}`);
+          }
+          await navigator.clipboard.writeText(lines.join("\n"));
+          snap.textContent = "Copied";
+        });
+        card.append(snap);                
         card.append(exerciseSearch(workout.id), remover("Delete workout", "workout", `/workouts/${workout.id}`));
         return card;
       });
