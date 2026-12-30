@@ -411,7 +411,7 @@ button:hover:not(:disabled) { border-color:var(--ink); filter:brightness(.95); }
       const text = api("/export").then((d) => new Blob([d.text], { type: "text/plain" }));
       await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
       $("copyBtn").textContent = "Copied";
-      setTimeout(() => ($("copyBtn").textContent = "Copy history for AI coach"), 2000);
+      setTimeout(() => ($("copyBtn").textContent = "Copy 3 months history as prompt"), 2000);
     });
     $("prev").onclick = () => moveMonth(-1);
     $("next").onclick = () => moveMonth(1);
