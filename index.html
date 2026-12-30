@@ -72,10 +72,10 @@
     .features b { display:block; font-size:13px; }
     #adminForm { display:grid; gap:10px; margin-top:24px; }
     footer { margin-top:32px; }
-    .sets { grid-template-columns:64px minmax(0,1fr) minmax(0,1fr) auto 44px; align-items:center; }
+    .sets { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto 44px; align-items:center; }
     .sets input { padding:10px 8px; }
     .sets button { padding:10px; }
-    .sets > button:last-child:nth-child(4) { grid-column:span 2; }
+    .sets > button:last-child:nth-child(3) { grid-column:span 2; }
     .prev { font-size:13px; color:var(--muted); }
     #copyBtn { width:100%; margin-top:16px; }
   </style>
@@ -211,11 +211,7 @@ button:hover:not(:disabled) { border-color:var(--ink); filter:brightness(.95); }
       if (!fresh) paint(isDay, date, cache[month] || null); // instant, from memory
 
       const workouts = await api("/workouts?month=" + month);
-      if (isDay) {
-        await Promise.all(workouts.filter((w) => w.date === date).map(async (w) => {
-          w.previous = await api(`/workouts/${w.id}/previous`);
-        }));
-      }
+
       cache[month] = workouts;
       // Draw only if the user is still on the same screen.
       if (location.hash.slice(1) === date && shown === month) paint(isDay, date, workouts);
@@ -254,17 +250,12 @@ button:hover:not(:disabled) { border-color:var(--ink); filter:brightness(.95); }
     }
 
     // Pass a set to edit it, or leave it out to add a new one.
-    function setForm(exerciseId, set, before) {
+    function setForm(exerciseId, set) {
       const form = el("form", "", { className: "sets" });
-      form.innerHTML = `
-        <input name="reps" type="number" inputmode="numeric" min="1" max="1000" placeholder="reps" required>
-        <input name="weight" type="number" inputmode="decimal" min="0" max="1000" step="any" placeholder="kg" required>`;
-      // First column: what you did in this same set last session.
-      form.prepend(el("span", before ? `${before.weight}kg×${before.reps}` : "–", { className: "prev" }));
-      if (!set && before) {
-        form.elements.reps.placeholder = before.reps;
-        form.elements.weight.placeholder = before.weight;
-      }
+            form.innerHTML = `
+        <input name="weight" type="number" inputmode="decimal" min="0" max="1000" step="any" placeholder="kg" required>
+        <input name="reps" type="number" inputmode="numeric" min="1" max="1000" placeholder="reps" required>`;
+      
       const save = el("button", set ? "Save" : "Add set");
       form.append(save);
       if (set) {
@@ -312,9 +303,8 @@ button:hover:not(:disabled) { border-color:var(--ink); filter:brightness(.95); }
         const volume = sets.reduce((sum, s) => sum + s.reps * s.weight, 0);
         card.append(el("h3", workout.time), el("p", `${sets.length} sets, ${volume.toLocaleString()} kg lifted`, { className: "hint" }));
         for (const ex of workout.exercises) {
-          const old = workout.previous?.[ex.id] || [];
-          card.append(el("h4", ex.name), el("p", "Previous | reps | kg", { className: "hint" }),
-            ...ex.sets.map((s, i) => setForm(ex.id, s, old[i])), setForm(ex.id, null, old[ex.sets.length]),
+          card.append(el("h4", ex.name), el("p", "kg | reps", { className: "hint" }),
+            ...ex.sets.map((s) => setForm(ex.id, s)), setForm(ex.id),
             remover("Remove exercise", "exercise", `/workout-exercises/${ex.id}`));
         }
         card.append(exerciseSearch(workout.id), remover("Delete workout", "workout", `/workouts/${workout.id}`));
@@ -323,7 +313,6 @@ button:hover:not(:disabled) { border-color:var(--ink); filter:brightness(.95); }
       const note = workouts ? "No workouts on this day." : "Loading…";
       $("day").replaceChildren(back, title, ...(cards.length ? cards : [el("p", note)]));
     }
-
     function showLogin() {
       token = null;
       localStorage.removeItem("guest");
